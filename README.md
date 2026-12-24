@@ -37,7 +37,7 @@ cp .env.example .env
 php artisan key:generate
 ```
 
-Nilai lokal yang perlu ada di `backend/.env`:
+variabel yang perlu dikonfigurasi di `backend/.env`:
 
 ```env
 DB_CONNECTION=mysql
@@ -77,21 +77,6 @@ Request `POST/PUT/PATCH` wajib memakai `Content-Type: application/json`.
 | PUT | `/api/transactions/{id}` | Ubah transaksi, mempertahankan `created_at` (200) |
 | DELETE | `/api/transactions/{id}` | Hapus transaksi (204) |
 
-Setiap create/update/delete dicatat ke tabel `transaction_audits` (action, old/new values, IP klien, waktu).
-
-## Validasi
-
-- `type`: wajib `income` atau `expense`
-- `title`: wajib, string, maksimal 200 karakter
-- `amount`: wajib, bilangan bulat positif (Rp), minimal 1
-- `category`: wajib, harus sesuai whitelist per `type`:
-  - `expense`: `Makanan`, `Transportasi`, `Belanja`, `Tagihan`, `Kesehatan`, `Lainnya`
-  - `income`: `Gaji`, `Freelance`, `Bonus`, `Hadiah`, `Lainnya`
-- `transaction_date`: wajib, format `YYYY-MM-DD`
-- `notes`: opsional, string, maksimal 2000 karakter
-
----
-
 ## Production Deployment
 
 Single VM deployment: nginx serves the static frontend, proxies `/api` to Laravel on `127.0.0.1:8080`, and Cloudflare Tunnel exposes the VM without opening port 80/443.
@@ -106,15 +91,7 @@ Browser -> Cloudflare Tunnel -> nginx 127.0.0.1:80 (frontend + /api proxy)
 
 ```bash
 sudo apt update
-sudo apt install -y nginx php8.4-fpm php8.4-mysql php8.4-mbstring php8.4-xml php8.4-curl php8.4-zip unzip git curl mariadb-server
-
-curl -sS https://getcomposer.org/installer | php
-sudo mv composer.phar /usr/local/bin/composer
-
-curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
-echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" | sudo tee /etc/apt/sources.list.d/cloudflared.list
-sudo apt update
-sudo apt install -y cloudflared
+sudo apt install -y nginx php8.4-fpm php8.4-mysql php8.4-mbstring php8.4-xml php8.4-curl php8.4-zip unzip git curl mariadb-server composer
 ```
 
 ### 2. Create database
@@ -139,11 +116,11 @@ sudo nano .env
 Production `backend/.env`:
 
 ```env
-APP_NAME=Laravel
+APP_NAME=KasHarian
 APP_ENV=production
 APP_KEY=
-APP_TIMEZONE=UTC
-APP_URL=https://kas.example.com
+APP_TIMEZONE=Asia/Jakarta
+APP_URL=https://your-hostname.eepiswlan.ai.id
 
 LOG_LEVEL=warning
 
@@ -185,7 +162,7 @@ Adjust `server_name`, root paths, backend URL, and PHP-FPM socket directly in th
 
 server {
     listen 127.0.0.1:80;
-    server_name kas.example.com;
+    server_name your-hostname.eepiswlan.ai.id;
 
     server_tokens off;
     root /var/www/kas-harian;
@@ -242,38 +219,8 @@ exit
 
 ### 5. Configure Cloudflare Tunnel
 
-```bash
-cloudflared tunnel login
-cloudflared tunnel create kas-harian
-cloudflared tunnel route dns kas-harian kas.example.com
-```
+Follow the instructions to install cloudflared at free-tunnels.eepiswlan.ai.id
 
-`/etc/cloudflared/config.yml`:
-
-```yaml
-tunnel: <TUNNEL_ID>
-credentials-file: /etc/cloudflared/<TUNNEL_ID>.json
-ingress:
-  - hostname: kas.example.com
-    service: http://127.0.0.1:80
-  - service: http_status:404
-```
-
-```bash
-sudo mkdir -p /etc/cloudflared
-sudo cp ~/.cloudflared/<TUNNEL_ID>.json /etc/cloudflared/
-sudo chmod 600 /etc/cloudflared/<TUNNEL_ID>.json
-sudo tee /etc/cloudflared/config.yml > /dev/null <<'EOF'
-tunnel: <TUNNEL_ID>
-credentials-file: /etc/cloudflared/<TUNNEL_ID>.json
-ingress:
-  - hostname: kas.example.com
-    service: http://127.0.0.1:80
-  - service: http_status:404
-EOF
-sudo cloudflared service install
-sudo systemctl enable --now cloudflared
-```
 
 ### 6. Firewall
 
@@ -291,26 +238,5 @@ sudo ufw enable
 curl -i http://127.0.0.1:8080/api/transactions
 
 # Public API via nginx -> 200
-curl -i https://kas.example.com/api/transactions
-```
-
-Audit trail real client IP check (after creating/updating a transaction via the public domain):
-
-```bash
-sudo mariadb kas_harian -e "SELECT action, ip_address, created_at FROM transaction_audits ORDER BY id DESC LIMIT 5;"
-```
-
-`ip_address` must be the public client IP, not `127.0.0.1`.
-
-### 8. Redeploy
-
-```bash
-cd /var/www/kas-harian
-sudo git pull
-cd backend
-sudo composer install --no-dev --optimize-autoloader
-sudo php artisan migrate --force
-sudo php artisan config:cache
-sudo cp /var/www/kas-harian/deploy/nginx/kas-harian.conf /etc/nginx/sites-available/kas-harian.conf
-sudo systemctl reload php8.4-fpm nginx
+curl -i https://your-hostname.eepiswlan.ai.id/api/transactions
 ```
