@@ -124,6 +124,8 @@ APP_URL=https://your-hostname.eepiswlan.ai.id
 
 LOG_LEVEL=warning
 
+VERIFIER_TOKEN=
+
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -137,6 +139,8 @@ SESSION_SECURE_COOKIE=true
 SESSION_HTTP_ONLY=true
 SESSION_SAME_SITE=lax
 ```
+
+`VERIFIER_TOKEN` is the unique token registered with the external verifier.
 
 Generate key and run migrations:
 
