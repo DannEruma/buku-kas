@@ -1,6 +1,6 @@
 'use strict';
 
-const API_URL = 'http://127.0.0.1:8000/api';
+const API_URL = '/api';
 const THEME_KEY = 'kas_harian_theme';
 
 const CATEGORIES_BY_TYPE = {
@@ -31,6 +31,9 @@ const state = {
   isSubmitting: false,
   isDeleting: false,
   triggerDeleteButton: null,
+  page: 1,
+  lastPage: 1,
+  total: 0,
 };
 
 const dom = {
@@ -60,6 +63,10 @@ const dom = {
   errorStateText: document.getElementById('error-state-text'),
   emptyState: document.getElementById('empty-state'),
   listContainer: document.getElementById('transactions-list'),
+  pagination: document.getElementById('pagination'),
+  paginationInfo: document.getElementById('pagination-info'),
+  prevPageBtn: document.getElementById('prev-page-btn'),
+  nextPageBtn: document.getElementById('next-page-btn'),
   deleteDialog: document.getElementById('delete-dialog'),
   deleteSummary: document.getElementById('delete-dialog-summary'),
   deleteError: document.getElementById('delete-dialog-error'),
@@ -222,17 +229,43 @@ function showFieldErrors(errors, fallbackMessage = '') {
   }
 }
 
+function getApiErrorMessage(result, fallbackMessage) {
+  if (result?.status === 415) {
+    return 'Format permintaan tidak didukung.';
+  }
+  return result?.data?.message || fallbackMessage;
+}
+
 function setViewState(mode, errorTitle = '', errorMessage = '') {
   dom.loadingState.hidden = mode !== 'loading';
   dom.errorState.hidden = mode !== 'error';
   dom.emptyState.hidden = mode !== 'empty';
   dom.listContainer.hidden = mode !== 'list';
 
+  if (mode !== 'list') {
+    dom.pagination.hidden = true;
+  }
+
   if (mode === 'error') {
     dom.errorStateTitle.textContent = errorTitle || 'Gagal memuat transaksi';
     dom.errorStateText.textContent =
-      errorMessage || 'Pastikan server Laravel berjalan di http://127.0.0.1:8000 lalu coba lagi.';
+      errorMessage || 'Pastikan server API berjalan lalu coba lagi.';
   }
+}
+
+function renderPagination(meta) {
+  const currentPage = Number(meta?.current_page) || 1;
+  const lastPage = Number(meta?.last_page) || 1;
+  const total = Number(meta?.total) || 0;
+
+  state.page = currentPage;
+  state.lastPage = lastPage;
+  state.total = total;
+
+  dom.pagination.hidden = lastPage <= 1;
+  dom.prevPageBtn.disabled = currentPage <= 1;
+  dom.nextPageBtn.disabled = currentPage >= lastPage;
+  dom.paginationInfo.textContent = `Halaman ${currentPage} dari ${lastPage} (${total} transaksi)`;
 }
 
 function renderSummary(summary) {
@@ -424,17 +457,18 @@ async function apiRequest(path, options = {}) {
   return { ok: response.ok, status: response.status, data };
 }
 
-async function loadTransactions() {
+async function loadTransactions(page = state.page) {
+  const targetPage = Math.max(1, Number(page) || 1);
   setViewState('loading');
   dom.refreshBtn.disabled = true;
 
   try {
-    const result = await apiRequest('/transactions');
+    const result = await apiRequest(`/transactions?page=${targetPage}`);
     if (!result.ok) {
       setViewState(
         'error',
         `Server mengembalikan status ${result.status}`,
-        result.data?.message || 'Terjadi masalah pada API saat mengambil data transaksi.'
+        getApiErrorMessage(result, 'Terjadi masalah pada API saat mengambil data transaksi.')
       );
       return;
     }
@@ -443,11 +477,12 @@ async function loadTransactions() {
     state.transactions = items;
     renderSummary(result.data?.summary);
     renderTransactions(items);
+    renderPagination(result.data?.meta);
   } catch {
     setViewState(
       'error',
       'Tidak dapat terhubung ke server API',
-      'Pastikan server Laravel berjalan di http://127.0.0.1:8000 dan konfigurasi CORS aktif.'
+      'Pastikan server API berjalan dan konfigurasi proxy API sudah benar.'
     );
   } finally {
     dom.refreshBtn.disabled = false;
@@ -476,7 +511,7 @@ async function startEdit(id) {
   try {
     const result = await apiRequest(`/transactions/${id}`);
     if (!result.ok || !result.data?.data) {
-      showToast(result.data?.message || 'Gagal memuat detail transaksi untuk diubah.');
+      showToast(getApiErrorMessage(result, 'Gagal memuat detail transaksi untuk diubah.'));
       return;
     }
 
@@ -582,19 +617,22 @@ async function handleFormSubmit(event) {
     }
 
     if (!result.ok) {
-      showFieldErrors(null, result.data?.message || `Gagal menyimpan (status ${result.status}).`);
+      showFieldErrors(null, getApiErrorMessage(result, `Gagal menyimpan (status ${result.status}).`));
       return;
     }
 
     const savedId = result.data?.id ?? result.data?.data?.id ?? null;
     state.lastHighlightedId = savedId;
+    if (!isEditing) {
+      state.page = 1;
+    }
     resetForm();
-    await loadTransactions();
+    await loadTransactions(state.page);
     showToast(isEditing ? 'Perubahan transaksi tersimpan.' : 'Transaksi baru tersimpan.');
   } catch {
     showFieldErrors(
       null,
-      'Tidak dapat menghubungi server di http://127.0.0.1:8000. Pastikan backend aktif.'
+      'Tidak dapat menghubungi server API. Pastikan backend aktif.'
     );
   } finally {
     state.isSubmitting = false;
@@ -649,7 +687,7 @@ async function confirmDelete() {
   try {
     const result = await apiRequest(`/transactions/${targetId}`, { method: 'DELETE' });
     if (!result.ok) {
-      dom.deleteError.textContent = result.data?.message || 'Gagal menghapus transaksi.';
+      dom.deleteError.textContent = getApiErrorMessage(result, 'Gagal menghapus transaksi.');
       dom.deleteError.hidden = false;
       return;
     }
@@ -659,7 +697,10 @@ async function confirmDelete() {
     }
     state.triggerDeleteButton = null;
     closeDeleteDialog();
-    await loadTransactions();
+    if (state.transactions.length === 1 && state.page > 1) {
+      state.page -= 1;
+    }
+    await loadTransactions(state.page);
     showToast('Transaksi dihapus.');
   } catch {
     dom.deleteError.textContent = 'Tidak dapat terhubung ke server untuk menghapus transaksi.';
@@ -686,11 +727,23 @@ function bindEvents() {
   dom.cancelEditBtn.addEventListener('click', resetForm);
   dom.refreshBtn.addEventListener('click', () => {
     clearToast();
-    loadTransactions();
+    loadTransactions(state.page);
   });
   dom.retryBtn.addEventListener('click', () => {
     clearToast();
-    loadTransactions();
+    loadTransactions(state.page);
+  });
+  dom.prevPageBtn.addEventListener('click', () => {
+    if (state.page > 1) {
+      clearToast();
+      loadTransactions(state.page - 1);
+    }
+  });
+  dom.nextPageBtn.addEventListener('click', () => {
+    if (state.page < state.lastPage) {
+      clearToast();
+      loadTransactions(state.page + 1);
+    }
   });
   dom.focusFormBtn.addEventListener('click', () => {
     dom.titleInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
