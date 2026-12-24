@@ -106,7 +106,7 @@ Browser -> Cloudflare Tunnel -> nginx 127.0.0.1:80 (frontend + /api proxy)
 
 ```bash
 sudo apt update
-sudo apt install -y nginx php8.3-fpm php8.3-mysql php8.3-mbstring php8.3-xml php8.3-curl php8.3-zip unzip git curl mariadb-server
+sudo apt install -y nginx php8.4-fpm php8.4-mysql php8.4-mbstring php8.4-xml php8.4-curl php8.4-zip unzip git curl mariadb-server
 
 curl -sS https://getcomposer.org/installer | php
 sudo mv composer.phar /usr/local/bin/composer
@@ -223,7 +223,7 @@ server {
 
     location ~ \.php$ {
         include fastcgi_params;
-        fastcgi_pass unix:/run/php/php8.3-fpm.sock;
+        fastcgi_pass unix:/run/php/php8.4-fpm.sock;
         fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
     }
 }
@@ -312,5 +312,5 @@ sudo composer install --no-dev --optimize-autoloader
 sudo php artisan migrate --force
 sudo php artisan config:cache
 sudo cp /var/www/kas-harian/deploy/nginx/kas-harian.conf /etc/nginx/sites-available/kas-harian.conf
-sudo systemctl reload php8.3-fpm nginx
+sudo systemctl reload php8.4-fpm nginx
 ```
