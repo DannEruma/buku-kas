@@ -155,6 +155,64 @@ class TransactionApiTest extends TestCase
         $this->assertSame('203.0.113.10', $deletedAudit->ip_address);
     }
 
+    public function test_lists_audit_trail_with_pagination_and_action_filter(): void
+    {
+        $created = TransactionAudit::create([
+            'transaction_id' => 1,
+            'action' => 'created',
+            'old_values' => null,
+            'new_values' => ['title' => 'Makan siang', 'amount' => 25000],
+            'ip_address' => '203.0.113.10',
+        ]);
+
+        $updated = TransactionAudit::create([
+            'transaction_id' => 1,
+            'action' => 'updated',
+            'old_values' => ['title' => 'Makan siang', 'amount' => 25000],
+            'new_values' => ['title' => 'Makan malam', 'amount' => 30000],
+            'ip_address' => '203.0.113.10',
+        ]);
+
+        $deleted = TransactionAudit::create([
+            'transaction_id' => 1,
+            'action' => 'deleted',
+            'old_values' => ['title' => 'Makan malam', 'amount' => 30000],
+            'new_values' => null,
+            'ip_address' => '203.0.113.11',
+        ]);
+
+        config(['api.per_page' => 2, 'api.max_per_page' => 100]);
+
+        $this->getJson('/api/audits')
+            ->assertOk()
+            ->assertJsonStructure([
+                'data' => [['id', 'transaction_id', 'action', 'old_values', 'new_values', 'ip_address', 'created_at']],
+                'meta' => ['current_page', 'last_page', 'per_page', 'total', 'from', 'to'],
+                'links' => ['prev', 'next'],
+            ])
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 2)
+            ->assertJsonPath('meta.per_page', 2)
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $deleted->id)
+            ->assertJsonPath('data.1.id', $updated->id);
+
+        $this->getJson('/api/audits?page=2')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $created->id);
+
+        $this->getJson('/api/audits?action=updated')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $updated->id)
+            ->assertJsonPath('data.0.old_values.title', 'Makan siang')
+            ->assertJsonPath('data.0.new_values.title', 'Makan malam');
+
+        $this->getJson('/api/audits?action=invalid')->assertStatus(422);
+    }
+
     public function test_adds_security_headers_and_no_store_cache(): void
     {
         $response = $this->withHeaders($this->jsonHeaders())
