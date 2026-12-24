@@ -4,8 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\TransactionRequest;
 use App\Models\Transaction;
+use App\Models\TransactionAudit;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 
 class TransactionController extends Controller
 {
@@ -55,7 +58,19 @@ class TransactionController extends Controller
 
     public function store(TransactionRequest $request): JsonResponse
     {
-        $transaction = Transaction::create($request->validated());
+        $transaction = DB::transaction(function () use ($request) {
+            $transaction = Transaction::create($request->validated());
+
+            TransactionAudit::create([
+                'transaction_id' => $transaction->id,
+                'action' => 'created',
+                'old_values' => null,
+                'new_values' => $transaction->toArray(),
+                'ip_address' => $request->ip(),
+            ]);
+
+            return $transaction;
+        });
 
         return response()->json([
             'data' => $transaction,
@@ -71,16 +86,39 @@ class TransactionController extends Controller
 
     public function update(TransactionRequest $request, Transaction $transaction): JsonResponse
     {
-        $transaction->update($request->validated());
+        $transaction = DB::transaction(function () use ($request, $transaction) {
+            $oldValues = $transaction->toArray();
+            $transaction->update($request->validated());
+
+            TransactionAudit::create([
+                'transaction_id' => $transaction->id,
+                'action' => 'updated',
+                'old_values' => $oldValues,
+                'new_values' => $transaction->fresh()->toArray(),
+                'ip_address' => $request->ip(),
+            ]);
+
+            return $transaction->fresh();
+        });
 
         return response()->json([
-            'data' => $transaction->fresh(),
+            'data' => $transaction,
         ]);
     }
 
-    public function destroy(Transaction $transaction): Response
+    public function destroy(Request $request, Transaction $transaction): Response
     {
-        $transaction->delete();
+        DB::transaction(function () use ($request, $transaction) {
+            TransactionAudit::create([
+                'transaction_id' => $transaction->id,
+                'action' => 'deleted',
+                'old_values' => $transaction->toArray(),
+                'new_values' => null,
+                'ip_address' => $request->ip(),
+            ]);
+
+            $transaction->delete();
+        });
 
         return response()->noContent();
     }
