@@ -6,6 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 
 class Transaction extends Model
 {
+    public const CATEGORIES = [
+        'expense' => ['Makanan', 'Transportasi', 'Belanja', 'Tagihan', 'Kesehatan', 'Lainnya'],
+        'income' => ['Gaji', 'Freelance', 'Bonus', 'Hadiah', 'Lainnya'],
+    ];
+
     protected $fillable = [
         'type',
         'title',
