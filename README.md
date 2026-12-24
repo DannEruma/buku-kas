@@ -40,7 +40,6 @@ php artisan key:generate
 Nilai lokal yang perlu ada di `backend/.env`:
 
 ```env
-APP_DEBUG=false
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -143,7 +142,6 @@ Production `backend/.env`:
 APP_NAME=Laravel
 APP_ENV=production
 APP_KEY=
-APP_DEBUG=false
 APP_TIMEZONE=UTC
 APP_URL=https://kas.example.com
 
@@ -190,8 +188,8 @@ server {
     server_name kas.example.com;
 
     server_tokens off;
-    root /var/www/kas-harian/frontend;
-    index index.html;
+    root /var/www/kas-harian;
+    index frontend/index.html;
 
     set_real_ip_from 127.0.0.1;
     real_ip_header CF-Connecting-IP;
@@ -203,8 +201,16 @@ server {
     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
+    location = / {
+        try_files /frontend/index.html =404;
+    }
+
     location / {
-        try_files $uri $uri/ =404;
+        try_files $uri /frontend$uri =404;
+    }
+
+    location ~ \.php$ {
+        return 404;
     }
 
     location /api/ {
@@ -215,10 +221,6 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
         proxy_hide_header X-Powered-By;
-    }
-
-    location ~ /\.(?!well-known).* {
-        deny all;
     }
 }
 
