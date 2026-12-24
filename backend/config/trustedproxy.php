@@ -7,15 +7,12 @@ return [
     | Trusted Proxies
     |--------------------------------------------------------------------------
     |
-    | Proxies whose X-Forwarded-* headers are trusted. Configure this with the
-    | private IP of the reverse proxy (nginx) so $request->ip() and the audit
-    | trail record the real client address.
+    | Proxies whose X-Forwarded-* headers are trusted. The backend only listens
+    | on loopback and receives requests from nginx/router.php on the same host,
+    | so loopback addresses are trusted by default.
     |
     */
 
-    'proxies' => array_values(array_filter(array_map(
-        'trim',
-        explode(',', (string) env('TRUSTED_PROXIES', ''))
-    ))) ?: null,
+    'proxies' => ['127.0.0.1', '::1'],
 
 ];
