@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kas Harian: Catatan Pengeluaran &amp; Pemasukan</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#daftar-transaksi">Lompat ke daftar transaksi</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand-group">
+        <h1 class="brand-title">Kas Harian</h1>
+        <p class="brand-subtitle">Catatan pengeluaran dan pemasukan harian</p>
+      </div>
+      <div class="header-actions">
+        <button
+          type="button"
+          id="theme-toggle"
+          class="btn btn-secondary btn-theme"
+          aria-pressed="false"
+        >
+          Tema gelap
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section class="summary-band" aria-label="Ringkasan saldo">
+      <div class="summary-primary">
+        <p class="summary-label" id="saldo-label">Saldo saat ini</p>
+        <p class="summary-balance" id="summary-balance" aria-labelledby="saldo-label">Rp0</p>
+        <p class="summary-meta" id="summary-count">Menghitung dari server...</p>
+      </div>
+
+      <dl class="summary-totals">
+        <div class="summary-item summary-income">
+          <dt class="summary-label">Total pemasukan</dt>
+          <dd class="summary-amount" id="summary-income">+Rp0</dd>
+        </div>
+        <div class="summary-item summary-expense">
+          <dt class="summary-label">Total pengeluaran</dt>
+          <dd class="summary-amount" id="summary-expense">-Rp0</dd>
+        </div>
+      </dl>
+    </section>
+
+    <div class="workspace">
+      <section class="panel form-panel" aria-labelledby="form-heading">
+        <div class="panel-header">
+          <h2 class="panel-title" id="form-heading">Catat transaksi baru</h2>
+          <button
+            type="button"
+            id="cancel-edit-top"
+            class="btn-link"
+            hidden
+          >
+            Batal edit
+          </button>
+        </div>
+
+        <div id="form-alert" class="alert" role="alert" hidden></div>
+
+        <form id="transaction-form" novalidate>
+          <fieldset class="field-group type-fieldset">
+            <legend class="field-label">Jenis transaksi</legend>
+            <div class="type-toggle">
+              <label class="type-option">
+                <input type="radio" name="type" value="expense" checked>
+                <span class="type-pill">Pengeluaran (-)</span>
+              </label>
+              <label class="type-option">
+                <input type="radio" name="type" value="income">
+                <span class="type-pill">Pemasukan (+)</span>
+              </label>
+            </div>
+            <p class="field-error" id="error-type" role="alert" hidden></p>
+          </fieldset>
+
+          <div class="field-group">
+            <label class="field-label" for="title">Judul transaksi</label>
+            <input
+              type="text"
+              id="title"
+              name="title"
+              maxlength="200"
+              required
+              autocomplete="off"
+              placeholder="Contoh: Makan siang atau Gaji bulanan"
+              aria-describedby="error-title"
+            >
+            <p class="field-error" id="error-title" hidden></p>
+          </div>
+
+          <div class="form-row-split">
+            <div class="field-group">
+              <label class="field-label" for="amount">Nominal (Rp)</label>
+              <input
+                type="number"
+                id="amount"
+                name="amount"
+                min="1"
+                max="999999999999"
+                step="1"
+                inputmode="numeric"
+                required
+                placeholder="Contoh: 25000"
+                aria-describedby="amount-hint error-amount"
+              >
+              <p class="field-hint" id="amount-hint">Angka bulat tanpa titik atau koma.</p>
+              <p class="field-error" id="error-amount" hidden></p>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="transaction_date">Tanggal</label>
+              <input
+                type="date"
+                id="transaction_date"
+                name="transaction_date"
+                required
+                aria-describedby="error-transaction_date"
+              >
+              <p class="field-error" id="error-transaction_date" hidden></p>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="category">Kategori</label>
+            <select
+              id="category"
+              name="category"
+              required
+              aria-describedby="error-category"
+            ></select>
+            <p class="field-error" id="error-category" hidden></p>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="notes">Catatan tambahan (opsional)</label>
+            <textarea
+              id="notes"
+              name="notes"
+              rows="3"
+              maxlength="2000"
+              placeholder="Keterangan tempat, metode bayar, atau detail lain"
+              aria-describedby="error-notes"
+            ></textarea>
+            <p class="field-error" id="error-notes" hidden></p>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="submit-btn" class="btn btn-primary">
+              Simpan transaksi
+            </button>
+            <button type="button" id="cancel-edit-btn" class="btn btn-secondary" hidden>
+              Batal edit
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section
+        class="panel ledger-panel"
+        id="daftar-transaksi"
+        aria-labelledby="ledger-heading"
+        tabindex="-1"
+      >
+        <div class="panel-header ledger-header">
+          <div>
+            <h2 class="panel-title" id="ledger-heading">Riwayat transaksi</h2>
+            <p class="panel-subtitle">Diurutkan dari tanggal terbaru.</p>
+          </div>
+          <button type="button" id="refresh-btn" class="btn btn-secondary">
+            Muat ulang
+          </button>
+        </div>
+
+        <div id="status-toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+        <div id="loading-state" class="state-box" role="status" aria-live="polite">
+          <p class="state-title">Memuat daftar transaksi...</p>
+          <p class="state-text">Mengambil data terbaru dari server lokal.</p>
+        </div>
+
+        <div id="error-state" class="state-box state-error" role="alert" hidden>
+          <p class="state-title" id="error-state-title">Gagal memuat transaksi</p>
+          <p class="state-text" id="error-state-text">
+            Pastikan server Laravel berjalan di http://127.0.0.1:8000 lalu coba lagi.
+          </p>
+          <button type="button" id="retry-btn" class="btn btn-secondary">
+            Coba muat ulang
+          </button>
+        </div>
+
+        <div id="empty-state" class="state-box" hidden>
+          <p class="state-title">Belum ada transaksi tercatat</p>
+          <p class="state-text">
+            Isi formulir transaksi untuk mulai mencatat pemasukan atau pengeluaran harian.
+          </p>
+          <button type="button" id="focus-form-btn" class="btn btn-primary">
+            Tulis transaksi pertama
+          </button>
+        </div>
+
+        <div id="transactions-list" class="transactions-list" hidden></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>Kas Harian menyimpan data langsung ke basis data MySQL melalui Laravel API.</p>
+      <p>Draf antarmuka tanpa panduan merek khusus.</p>
+    </div>
+  </footer>
+
+  <dialog id="delete-dialog" class="confirm-dialog" aria-labelledby="delete-dialog-title">
+    <div class="dialog-body">
+      <h2 class="dialog-title" id="delete-dialog-title">Hapus transaksi ini?</h2>
+      <p class="dialog-text" id="delete-dialog-desc">
+        Transaksi yang dihapus tidak dapat dikembalikan.
+      </p>
+      <p class="dialog-summary" id="delete-dialog-summary"></p>
+      <p class="field-error" id="delete-dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="confirm-cancel-btn" class="btn btn-secondary">
+          Batal
+        </button>
+        <button type="button" id="confirm-delete-btn" class="btn btn-danger">
+          Ya, hapus transaksi
+        </button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
