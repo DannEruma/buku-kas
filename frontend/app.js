@@ -138,7 +138,11 @@ function applyTheme(theme) {
     document.documentElement.removeAttribute('data-theme');
   }
   dom.themeToggle.setAttribute('aria-pressed', String(isDark));
-  dom.themeToggle.textContent = isDark ? 'Tema terang' : 'Tema gelap';
+  dom.themeToggle.setAttribute(
+    'aria-label',
+    isDark ? 'Aktifkan tema terang' : 'Aktifkan tema gelap'
+  );
+  dom.themeToggle.setAttribute('title', isDark ? 'Tema terang' : 'Tema gelap');
 }
 
 function initTheme() {
