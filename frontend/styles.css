@@ -693,6 +693,20 @@ textarea[aria-invalid="true"] {
   margin: 0;
 }
 
+.footer-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
+.footer-link:hover {
+  color: var(--accent);
+}
+
 .confirm-dialog {
   width: min(100% - 2rem, 26rem);
   padding: 0;
