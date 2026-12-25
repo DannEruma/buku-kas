@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Transaction;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class TransactionRequest extends FormRequest
 {
@@ -13,11 +15,13 @@ class TransactionRequest extends FormRequest
 
     public function rules(): array
     {
+        $allowedCategories = Transaction::CATEGORIES[(string) $this->input('type')] ?? [];
+
         return [
             'type' => ['required', 'in:income,expense'],
             'title' => ['required', 'string', 'max:200'],
             'amount' => ['required', 'integer', 'min:1', 'max:999999999999'],
-            'category' => ['required', 'string', 'max:60'],
+            'category' => ['required', 'string', 'max:60', Rule::in($allowedCategories)],
             'transaction_date' => ['required', 'date_format:Y-m-d'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ];
@@ -36,6 +40,7 @@ class TransactionRequest extends FormRequest
             'amount.max' => 'Nominal terlalu besar.',
             'category.required' => 'Kategori wajib dipilih.',
             'category.max' => 'Kategori maksimal 60 karakter.',
+            'category.in' => 'Kategori tidak sesuai dengan jenis transaksi.',
             'transaction_date.required' => 'Tanggal transaksi wajib diisi.',
             'transaction_date.date_format' => 'Format tanggal harus YYYY-MM-DD.',
             'notes.max' => 'Catatan tambahan maksimal 2000 karakter.',

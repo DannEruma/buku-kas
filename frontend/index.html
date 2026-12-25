@@ -189,7 +189,7 @@
         <div id="error-state" class="state-box state-error" role="alert" hidden>
           <p class="state-title" id="error-state-title">Gagal memuat transaksi</p>
           <p class="state-text" id="error-state-text">
-            Pastikan server Laravel berjalan di http://127.0.0.1:8000 lalu coba lagi.
+            Pastikan server API berjalan lalu coba lagi.
           </p>
           <button type="button" id="retry-btn" class="btn btn-secondary">
             Coba muat ulang
@@ -207,8 +207,64 @@
         </div>
 
         <div id="transactions-list" class="transactions-list" hidden></div>
+
+        <nav id="pagination" class="pagination" aria-label="Navigasi halaman transaksi" hidden>
+          <button type="button" id="prev-page-btn" class="btn btn-secondary">Sebelumnya</button>
+          <p class="pagination-info" id="pagination-info" aria-live="polite"></p>
+          <button type="button" id="next-page-btn" class="btn btn-secondary">Berikutnya</button>
+        </nav>
       </section>
     </div>
+
+    <section class="panel audit-panel" id="audit-log" aria-labelledby="audit-heading">
+      <div class="panel-header audit-header">
+        <div>
+          <h2 class="panel-title" id="audit-heading">Jejak audit</h2>
+          <p class="panel-subtitle">Catatan pembuatan, perubahan, dan penghapusan transaksi.</p>
+        </div>
+        <div class="audit-controls">
+          <label class="audit-filter-label" for="audit-action-filter">Aksi</label>
+          <select id="audit-action-filter">
+            <option value="">Semua</option>
+            <option value="created">Dibuat</option>
+            <option value="updated">Diubah</option>
+            <option value="deleted">Dihapus</option>
+          </select>
+          <button type="button" id="audit-refresh-btn" class="btn btn-secondary">
+            Muat ulang
+          </button>
+        </div>
+      </div>
+
+      <div id="audit-loading" class="state-box" role="status" aria-live="polite">
+        <p class="state-title">Memuat jejak audit...</p>
+      </div>
+
+      <div id="audit-error" class="state-box state-error" role="alert" hidden>
+        <p class="state-title" id="audit-error-title">Gagal memuat jejak audit</p>
+        <p class="state-text" id="audit-error-text">
+          Pastikan server API berjalan lalu coba lagi.
+        </p>
+        <button type="button" id="audit-retry-btn" class="btn btn-secondary">
+          Coba muat ulang
+        </button>
+      </div>
+
+      <div id="audit-empty" class="state-box" hidden>
+        <p class="state-title" id="audit-empty-title">Belum ada jejak audit</p>
+        <p class="state-text" id="audit-empty-text">
+          Perubahan transaksi akan tercatat otomatis di sini.
+        </p>
+      </div>
+
+      <ul id="audit-list" class="audit-list" hidden></ul>
+
+      <nav id="audit-pagination" class="pagination" aria-label="Navigasi halaman jejak audit" hidden>
+        <button type="button" id="audit-prev-page-btn" class="btn btn-secondary">Sebelumnya</button>
+        <p class="pagination-info" id="audit-pagination-info" aria-live="polite"></p>
+        <button type="button" id="audit-next-page-btn" class="btn btn-secondary">Berikutnya</button>
+      </nav>
+    </section>
   </main>
 
   <footer class="site-footer">
