@@ -76,7 +76,9 @@ function proxyApiRequest(string $requestUri, string $backendUrl): void
 
     $responseBody = curl_exec($curl);
     $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-    curl_close($curl);
+    if (PHP_VERSION_ID < 80000) {
+        curl_close($curl);
+    }
 
     if ($responseBody === false) {
         http_response_code(502);
