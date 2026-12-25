@@ -1,6 +1,6 @@
 'use strict';
 
-const API_URL = 'http://127.0.0.1:8000/api';
+const API_URL = '/api';
 const THEME_KEY = 'kas_harian_theme';
 
 const CATEGORIES_BY_TYPE = {
@@ -9,6 +9,23 @@ const CATEGORIES_BY_TYPE = {
 };
 
 const FIELD_IDS = ['type', 'title', 'amount', 'category', 'transaction_date', 'notes'];
+
+const AUDIT_ACTION_LABELS = {
+  created: 'Dibuat',
+  updated: 'Diubah',
+  deleted: 'Dihapus',
+};
+
+const AUDIT_FIELD_LABELS = {
+  type: 'Jenis',
+  title: 'Judul',
+  amount: 'Nominal',
+  category: 'Kategori',
+  transaction_date: 'Tanggal',
+  notes: 'Catatan',
+};
+
+const AUDIT_FIELDS = Object.keys(AUDIT_FIELD_LABELS);
 
 const currencyFormatter = new Intl.NumberFormat('id-ID', {
   style: 'currency',
@@ -23,6 +40,15 @@ const dateHeadingFormatter = new Intl.DateTimeFormat('id-ID', {
   year: 'numeric',
 });
 
+const dateTimeFormatter = new Intl.DateTimeFormat('id-ID', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
 const state = {
   transactions: [],
   editingId: null,
@@ -31,6 +57,13 @@ const state = {
   isSubmitting: false,
   isDeleting: false,
   triggerDeleteButton: null,
+  page: 1,
+  lastPage: 1,
+  total: 0,
+  auditPage: 1,
+  auditLastPage: 1,
+  auditTotal: 0,
+  auditAction: '',
 };
 
 const dom = {
@@ -60,11 +93,30 @@ const dom = {
   errorStateText: document.getElementById('error-state-text'),
   emptyState: document.getElementById('empty-state'),
   listContainer: document.getElementById('transactions-list'),
+  pagination: document.getElementById('pagination'),
+  paginationInfo: document.getElementById('pagination-info'),
+  prevPageBtn: document.getElementById('prev-page-btn'),
+  nextPageBtn: document.getElementById('next-page-btn'),
   deleteDialog: document.getElementById('delete-dialog'),
   deleteSummary: document.getElementById('delete-dialog-summary'),
   deleteError: document.getElementById('delete-dialog-error'),
   confirmCancelBtn: document.getElementById('confirm-cancel-btn'),
   confirmDeleteBtn: document.getElementById('confirm-delete-btn'),
+  auditLoading: document.getElementById('audit-loading'),
+  auditError: document.getElementById('audit-error'),
+  auditErrorTitle: document.getElementById('audit-error-title'),
+  auditErrorText: document.getElementById('audit-error-text'),
+  auditEmpty: document.getElementById('audit-empty'),
+  auditEmptyTitle: document.getElementById('audit-empty-title'),
+  auditEmptyText: document.getElementById('audit-empty-text'),
+  auditList: document.getElementById('audit-list'),
+  auditPagination: document.getElementById('audit-pagination'),
+  auditPaginationInfo: document.getElementById('audit-pagination-info'),
+  auditPrevPageBtn: document.getElementById('audit-prev-page-btn'),
+  auditNextPageBtn: document.getElementById('audit-next-page-btn'),
+  auditActionFilter: document.getElementById('audit-action-filter'),
+  auditRefreshBtn: document.getElementById('audit-refresh-btn'),
+  auditRetryBtn: document.getElementById('audit-retry-btn'),
 };
 
 function getTodayIso() {
@@ -102,6 +154,17 @@ function formatDateHeading(isoDate) {
     return `${formatted} (Hari ini)`;
   }
   return formatted;
+}
+
+function formatDateTime(isoDate) {
+  if (!isoDate) {
+    return '—';
+  }
+  const dateObj = new Date(isoDate);
+  if (Number.isNaN(dateObj.getTime())) {
+    return String(isoDate);
+  }
+  return dateTimeFormatter.format(dateObj);
 }
 
 function populateCategories(type, preferredValue = '') {
@@ -222,17 +285,43 @@ function showFieldErrors(errors, fallbackMessage = '') {
   }
 }
 
+function getApiErrorMessage(result, fallbackMessage) {
+  if (result?.status === 415) {
+    return 'Format permintaan tidak didukung.';
+  }
+  return result?.data?.message || fallbackMessage;
+}
+
 function setViewState(mode, errorTitle = '', errorMessage = '') {
   dom.loadingState.hidden = mode !== 'loading';
   dom.errorState.hidden = mode !== 'error';
   dom.emptyState.hidden = mode !== 'empty';
   dom.listContainer.hidden = mode !== 'list';
 
+  if (mode !== 'list') {
+    dom.pagination.hidden = true;
+  }
+
   if (mode === 'error') {
     dom.errorStateTitle.textContent = errorTitle || 'Gagal memuat transaksi';
     dom.errorStateText.textContent =
-      errorMessage || 'Pastikan server Laravel berjalan di http://127.0.0.1:8000 lalu coba lagi.';
+      errorMessage || 'Pastikan server API berjalan lalu coba lagi.';
   }
+}
+
+function renderPagination(meta) {
+  const currentPage = Number(meta?.current_page) || 1;
+  const lastPage = Number(meta?.last_page) || 1;
+  const total = Number(meta?.total) || 0;
+
+  state.page = currentPage;
+  state.lastPage = lastPage;
+  state.total = total;
+
+  dom.pagination.hidden = lastPage <= 1;
+  dom.prevPageBtn.disabled = currentPage <= 1;
+  dom.nextPageBtn.disabled = currentPage >= lastPage;
+  dom.paginationInfo.textContent = `Halaman ${currentPage} dari ${lastPage} (${total} transaksi)`;
 }
 
 function renderSummary(summary) {
@@ -424,17 +513,18 @@ async function apiRequest(path, options = {}) {
   return { ok: response.ok, status: response.status, data };
 }
 
-async function loadTransactions() {
+async function loadTransactions(page = state.page) {
+  const targetPage = Math.max(1, Number(page) || 1);
   setViewState('loading');
   dom.refreshBtn.disabled = true;
 
   try {
-    const result = await apiRequest('/transactions');
+    const result = await apiRequest(`/transactions?page=${targetPage}`);
     if (!result.ok) {
       setViewState(
         'error',
         `Server mengembalikan status ${result.status}`,
-        result.data?.message || 'Terjadi masalah pada API saat mengambil data transaksi.'
+        getApiErrorMessage(result, 'Terjadi masalah pada API saat mengambil data transaksi.')
       );
       return;
     }
@@ -443,14 +533,224 @@ async function loadTransactions() {
     state.transactions = items;
     renderSummary(result.data?.summary);
     renderTransactions(items);
+    renderPagination(result.data?.meta);
   } catch {
     setViewState(
       'error',
       'Tidak dapat terhubung ke server API',
-      'Pastikan server Laravel berjalan di http://127.0.0.1:8000 dan konfigurasi CORS aktif.'
+      'Pastikan server API berjalan dan konfigurasi proxy API sudah benar.'
     );
   } finally {
     dom.refreshBtn.disabled = false;
+  }
+}
+
+function setAuditViewState(mode, errorTitle = '', errorMessage = '') {
+  dom.auditLoading.hidden = mode !== 'loading';
+  dom.auditError.hidden = mode !== 'error';
+  dom.auditEmpty.hidden = mode !== 'empty';
+  dom.auditList.hidden = mode !== 'list';
+
+  if (mode !== 'list') {
+    dom.auditPagination.hidden = true;
+  }
+
+  if (mode === 'error') {
+    dom.auditErrorTitle.textContent = errorTitle || 'Gagal memuat jejak audit';
+    dom.auditErrorText.textContent =
+      errorMessage || 'Pastikan server API berjalan lalu coba lagi.';
+  }
+
+  if (mode === 'empty') {
+    const isFiltered = state.auditAction !== '';
+    dom.auditEmptyTitle.textContent = isFiltered
+      ? 'Tidak ada audit untuk aksi ini'
+      : 'Belum ada jejak audit';
+    dom.auditEmptyText.textContent = isFiltered
+      ? 'Pilih "Semua" untuk melihat seluruh jejak audit.'
+      : 'Perubahan transaksi akan tercatat otomatis di sini.';
+  }
+}
+
+function renderAuditPagination(meta) {
+  const currentPage = Number(meta?.current_page) || 1;
+  const lastPage = Number(meta?.last_page) || 1;
+  const total = Number(meta?.total) || 0;
+
+  state.auditPage = currentPage;
+  state.auditLastPage = lastPage;
+  state.auditTotal = total;
+
+  dom.auditPagination.hidden = lastPage <= 1;
+  dom.auditPrevPageBtn.disabled = currentPage <= 1;
+  dom.auditNextPageBtn.disabled = currentPage >= lastPage;
+  dom.auditPaginationInfo.textContent = `Halaman ${currentPage} dari ${lastPage} (${total} audit)`;
+}
+
+function formatAuditValue(field, value) {
+  if (value === null || value === undefined || value === '') {
+    return '—';
+  }
+  if (field === 'type') {
+    if (value === 'income') {
+      return 'Pemasukan';
+    }
+    if (value === 'expense') {
+      return 'Pengeluaran';
+    }
+  }
+  if (field === 'amount') {
+    return formatRupiah(value);
+  }
+  return String(value);
+}
+
+function buildAuditDetail(audit) {
+  const oldValues = audit.old_values || {};
+  const newValues = audit.new_values || {};
+  const isUpdated = audit.action === 'updated';
+
+  const details = document.createElement('details');
+  details.className = 'audit-details';
+
+  const summary = document.createElement('summary');
+  summary.textContent = isUpdated ? 'Detail perubahan' : 'Detail data';
+  details.appendChild(summary);
+
+  const list = document.createElement('dl');
+  list.className = 'audit-diff';
+
+  let fields = [];
+  if (isUpdated) {
+    fields = AUDIT_FIELDS.filter(
+      (field) => JSON.stringify(oldValues[field] ?? null) !== JSON.stringify(newValues[field] ?? null)
+    );
+  } else {
+    const source = audit.action === 'deleted' ? oldValues : newValues;
+    fields = AUDIT_FIELDS.filter((field) => source[field] !== undefined && source[field] !== null);
+  }
+
+  if (fields.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'audit-diff-empty';
+    empty.textContent = 'Tidak ada perubahan nilai.';
+    details.appendChild(empty);
+    return details;
+  }
+
+  for (const field of fields) {
+    const row = document.createElement('div');
+    row.className = 'audit-diff-row';
+
+    const label = document.createElement('dt');
+    label.textContent = AUDIT_FIELD_LABELS[field];
+
+    const value = document.createElement('dd');
+
+    if (isUpdated) {
+      const oldEl = document.createElement('span');
+      oldEl.className = 'audit-old';
+      oldEl.textContent = formatAuditValue(field, oldValues[field]);
+
+      const arrow = document.createElement('span');
+      arrow.className = 'audit-arrow';
+      arrow.textContent = '→';
+      arrow.setAttribute('aria-hidden', 'true');
+
+      const newEl = document.createElement('span');
+      newEl.className = 'audit-new';
+      newEl.textContent = formatAuditValue(field, newValues[field]);
+
+      value.append(oldEl, arrow, newEl);
+    } else {
+      const source = audit.action === 'deleted' ? oldValues : newValues;
+      value.textContent = formatAuditValue(field, source[field]);
+    }
+
+    row.append(label, value);
+    list.appendChild(row);
+  }
+
+  details.appendChild(list);
+  return details;
+}
+
+function renderAudits(items) {
+  dom.auditList.replaceChildren();
+
+  if (items.length === 0) {
+    setAuditViewState('empty');
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+
+  for (const audit of items) {
+    const li = document.createElement('li');
+    li.className = 'audit-row';
+
+    const main = document.createElement('div');
+    main.className = 'audit-row-main';
+
+    const titleLine = document.createElement('div');
+    titleLine.className = 'audit-title-line';
+
+    const badge = document.createElement('span');
+    badge.className = `audit-badge audit-badge-${audit.action}`;
+    badge.textContent = AUDIT_ACTION_LABELS[audit.action] || audit.action;
+
+    const values = audit.new_values || audit.old_values || {};
+    const title = document.createElement('p');
+    title.className = 'audit-title';
+    title.textContent = values.title || `Transaksi #${audit.transaction_id}`;
+
+    titleLine.append(badge, title);
+
+    const meta = document.createElement('p');
+    meta.className = 'audit-meta';
+    meta.textContent = `Transaksi #${audit.transaction_id} · ${formatDateTime(audit.created_at)} · IP ${audit.ip_address || '—'}`;
+
+    main.append(titleLine, meta);
+    li.append(main, buildAuditDetail(audit));
+    fragment.appendChild(li);
+  }
+
+  dom.auditList.appendChild(fragment);
+  setAuditViewState('list');
+}
+
+async function loadAudits(page = state.auditPage) {
+  const targetPage = Math.max(1, Number(page) || 1);
+  setAuditViewState('loading');
+  dom.auditRefreshBtn.disabled = true;
+
+  try {
+    const params = new URLSearchParams({ page: String(targetPage) });
+    if (state.auditAction) {
+      params.set('action', state.auditAction);
+    }
+
+    const result = await apiRequest(`/audits?${params.toString()}`);
+    if (!result.ok) {
+      setAuditViewState(
+        'error',
+        `Server mengembalikan status ${result.status}`,
+        getApiErrorMessage(result, 'Terjadi masalah pada API saat mengambil jejak audit.')
+      );
+      return;
+    }
+
+    const items = Array.isArray(result.data?.data) ? result.data.data : [];
+    renderAudits(items);
+    renderAuditPagination(result.data?.meta);
+  } catch {
+    setAuditViewState(
+      'error',
+      'Tidak dapat terhubung ke server API',
+      'Pastikan server API berjalan dan konfigurasi proxy API sudah benar.'
+    );
+  } finally {
+    dom.auditRefreshBtn.disabled = false;
   }
 }
 
@@ -476,7 +776,7 @@ async function startEdit(id) {
   try {
     const result = await apiRequest(`/transactions/${id}`);
     if (!result.ok || !result.data?.data) {
-      showToast(result.data?.message || 'Gagal memuat detail transaksi untuk diubah.');
+      showToast(getApiErrorMessage(result, 'Gagal memuat detail transaksi untuk diubah.'));
       return;
     }
 
@@ -582,19 +882,23 @@ async function handleFormSubmit(event) {
     }
 
     if (!result.ok) {
-      showFieldErrors(null, result.data?.message || `Gagal menyimpan (status ${result.status}).`);
+      showFieldErrors(null, getApiErrorMessage(result, `Gagal menyimpan (status ${result.status}).`));
       return;
     }
 
     const savedId = result.data?.id ?? result.data?.data?.id ?? null;
     state.lastHighlightedId = savedId;
+    if (!isEditing) {
+      state.page = 1;
+    }
     resetForm();
-    await loadTransactions();
+    await loadTransactions(state.page);
+    await loadAudits(1);
     showToast(isEditing ? 'Perubahan transaksi tersimpan.' : 'Transaksi baru tersimpan.');
   } catch {
     showFieldErrors(
       null,
-      'Tidak dapat menghubungi server di http://127.0.0.1:8000. Pastikan backend aktif.'
+      'Tidak dapat menghubungi server API. Pastikan backend aktif.'
     );
   } finally {
     state.isSubmitting = false;
@@ -649,7 +953,7 @@ async function confirmDelete() {
   try {
     const result = await apiRequest(`/transactions/${targetId}`, { method: 'DELETE' });
     if (!result.ok) {
-      dom.deleteError.textContent = result.data?.message || 'Gagal menghapus transaksi.';
+      dom.deleteError.textContent = getApiErrorMessage(result, 'Gagal menghapus transaksi.');
       dom.deleteError.hidden = false;
       return;
     }
@@ -659,7 +963,11 @@ async function confirmDelete() {
     }
     state.triggerDeleteButton = null;
     closeDeleteDialog();
-    await loadTransactions();
+    if (state.transactions.length === 1 && state.page > 1) {
+      state.page -= 1;
+    }
+    await loadTransactions(state.page);
+    await loadAudits(1);
     showToast('Transaksi dihapus.');
   } catch {
     dom.deleteError.textContent = 'Tidak dapat terhubung ke server untuk menghapus transaksi.';
@@ -686,11 +994,23 @@ function bindEvents() {
   dom.cancelEditBtn.addEventListener('click', resetForm);
   dom.refreshBtn.addEventListener('click', () => {
     clearToast();
-    loadTransactions();
+    loadTransactions(state.page);
   });
   dom.retryBtn.addEventListener('click', () => {
     clearToast();
-    loadTransactions();
+    loadTransactions(state.page);
+  });
+  dom.prevPageBtn.addEventListener('click', () => {
+    if (state.page > 1) {
+      clearToast();
+      loadTransactions(state.page - 1);
+    }
+  });
+  dom.nextPageBtn.addEventListener('click', () => {
+    if (state.page < state.lastPage) {
+      clearToast();
+      loadTransactions(state.page + 1);
+    }
   });
   dom.focusFormBtn.addEventListener('click', () => {
     dom.titleInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -703,9 +1023,33 @@ function bindEvents() {
     event.preventDefault();
     closeDeleteDialog();
   });
+
+  dom.auditRefreshBtn.addEventListener('click', () => {
+    clearToast();
+    loadAudits(state.auditPage);
+  });
+  dom.auditRetryBtn.addEventListener('click', () => {
+    clearToast();
+    loadAudits(state.auditPage);
+  });
+  dom.auditActionFilter.addEventListener('change', () => {
+    state.auditAction = dom.auditActionFilter.value;
+    loadAudits(1);
+  });
+  dom.auditPrevPageBtn.addEventListener('click', () => {
+    if (state.auditPage > 1) {
+      loadAudits(state.auditPage - 1);
+    }
+  });
+  dom.auditNextPageBtn.addEventListener('click', () => {
+    if (state.auditPage < state.auditLastPage) {
+      loadAudits(state.auditPage + 1);
+    }
+  });
 }
 
 initTheme();
 resetForm();
 bindEvents();
 loadTransactions();
+loadAudits();
